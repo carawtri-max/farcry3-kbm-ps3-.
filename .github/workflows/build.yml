@@ -15,16 +15,15 @@ jobs:
 
       - name: Compile & Sign SPRX for HEN
         run: |
-          PPU_CC=$(which ppu-gcc 2>/dev/null || find / -name "ppu-gcc" -o -name "powerpc64-ps3-elf-gcc" 2>/dev/null | head -n 1)
+          PPU_CC=$(find / -name "powerpc64-ps3-elf-gcc" -type f 2>/dev/null | head -n 1)
+          PSL_INC=$(dirname "$(find / -name "ppu-lv2.h" 2>/dev/null | head -n 1)")
+          PSL1GHT=$(dirname "$(dirname "$PSL_INC")")
           PPU_BIN=$(dirname "$PPU_CC")
-          export PS3DEV=$(dirname "$(dirname "$PPU_BIN")")
-          export PS3DK="$PS3DEV"
-          export PSL1GHT="$PS3DEV/psl1ght"
-          [ ! -d "$PSL1GHT/ppu/include" ] && export PSL1GHT="$PS3DEV"
-          export PATH="$PPU_BIN:$PS3DEV/bin:$PSL1GHT/host/bin:$PATH"
-          PRXGEN=$(which prx-gen 2>/dev/null || find / -name "*prx*" -type f -executable 2>/dev/null | head -n 1)
-          FSELF=$(which make_fself 2>/dev/null || which make_self_npdrm 2>/dev/null || find / -name "*fself*" -o -name "*make_self*" 2>/dev/null | head -n 1)
-          make CC="$PPU_CC" PRXGEN="$PRXGEN" FSELF="$FSELF" PS3DEV="$PS3DEV" PS3DK="$PS3DK" PSL1GHT="$PSL1GHT"
+          PS3DEV=$(dirname "$(dirname "$PPU_BIN")")
+          PRXGEN=$(find / -name "prx-gen" -type f 2>/dev/null | head -n 1)
+          FSELF=$(find / -name "make_fself" -o -name "make_self_npdrm" 2>/dev/null | head -n 1)
+          echo "CC=$PPU_CC PSL1GHT=$PSL1GHT PS3DEV=$PS3DEV PRXGEN=$PRXGEN FSELF=$FSELF"
+          make CC="$PPU_CC" PRXGEN="$PRXGEN" FSELF="$FSELF" PS3DEV="$PS3DEV" PSL1GHT="$PSL1GHT"
 
       - name: Upload SPRX Artifact
         uses: actions/upload-artifact@v4
