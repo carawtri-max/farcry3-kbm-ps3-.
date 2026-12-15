@@ -87,7 +87,7 @@ static int hooked_padGetData(uint32_t port_no, RawPadData *data) {
     if (ioKbGetInfo(&kb_info) == 0 && kb_info.status[0] == 1) {
         KbData kb;
         if (ioKbRead(0, &kb) == 0 && kb.nb_keycode > 0) {
-            mkey = kb.mkey._KbMkeyU.mkeys;
+            memcpy(&mkey, &kb.mkey, sizeof(mkey));
             for (int i = 0; i < kb.nb_keycode && i < 64; i++) {
                 uint16_t code = kb.keycode[i] & 0xFF;
                 if (code > 0 && code < 256) k[code] = true;
@@ -235,10 +235,13 @@ static void init_thread(void *arg) {
     sysThreadExit(0);
 }
 
+#ifdef __cplusplus
+extern "C" {
+#endif
 int module_start(size_t args, void *argp) {
     (void)args; (void)argp;
     sys_ppu_thread_t tid;
-    sysThreadCreate(&tid, init_thread, NULL, 1001, 0x10000, 0, "fc3_kbm_init");
+    sysThreadCreate(&tid, init_thread, NULL, 1001, 0x10000, 0, (char *)"fc3_kbm_init");
     return 0;
 }
 
@@ -251,3 +254,6 @@ int module_stop(size_t args, void *argp) {
     }
     return 0;
 }
+#ifdef __cplusplus
+}
+#endif
