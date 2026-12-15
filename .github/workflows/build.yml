@@ -9,25 +9,24 @@ jobs:
     runs-on: ubuntu-latest
     container:
       image: nyirsh/vitals-ps3-sdk:latest
+
     steps:
       - name: Checkout repo
         uses: actions/checkout@v4
 
-      - name: Compile & Sign SPRX for HEN
+      - name: Inspect prx-gen and PS3DK PRX rules
         run: |
-          PPU_CC=$(find / -name "powerpc64-ps3-elf-gcc" -type f 2>/dev/null | head -n 1)
-          PSL_INC=$(dirname "$(find / -name "ppu-lv2.h" 2>/dev/null | head -n 1)")
-          export PSL1GHT=$(dirname "$(dirname "$PSL_INC")")
-          export PS3DK="$PSL1GHT"
-          PPU_BIN=$(dirname "$PPU_CC")
-          export PS3DEV=$(dirname "$(dirname "$PPU_BIN")")
-          export PATH="$PPU_BIN:$PS3DEV/bin:$PATH"
           PRXGEN=$(find / -name "prx-gen" -type f 2>/dev/null | head -n 1)
-          FSELF=$(find / -name "make_fself" -o -name "make_self_npdrm" 2>/dev/null | head -n 1)
-          make CC="$PPU_CC" PRXGEN="$PRXGEN" FSELF="$FSELF" PS3DEV="$PS3DEV" PSL1GHT="$PSL1GHT"
-
-      - name: Upload SPRX Artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: farcry3_kbm-sprx
-          path: farcry3_kbm.sprx
+          PS3DEV=$(dirname "$(dirname "$PRXGEN")")
+          PSL1GHT="$PS3DEV/ps3dk"
+          echo "=== PRX-GEN HELP ==="
+          "$PRXGEN" --help || true
+          echo "=== SUBCOMMANDS HELP ==="
+          for cmd in $("$PRXGEN" --help 2>&1 | awk '/^Commands:/{f=1;next} /^Options:/{f=0} f && NF{print $1}'); do
+            echo "--- $cmd ---"
+            "$PRXGEN" "$cmd" --help || true
+          done
+          echo "=== BIN TOOLS ==="
+          ls "$PS3DEV/bin" || true
+          echo "=== PRX RULES / LD ==="
+          find "$PSL1GHT" -maxdepth 3 \( -name "*prx*" -o -name "*.mk" -o -name "*.ld" \) 2>/dev/null || true
