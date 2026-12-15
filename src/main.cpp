@@ -198,4 +198,56 @@ static void install_pad_hook(void) {
     g_orig_stub[4] = 0x3D600000 | ((ret_addr >> 16) & 0xFFFF);
     g_orig_stub[5] = 0x616B0000 | (ret_addr & 0xFFFF);
     g_orig_stub[6] = 0x7D6903A6;
-    g_orig_stub[7] = 0x4E8004
+    g_orig_stub[7] = 0x4E800420;
+    flush_icache(g_orig_stub, sizeof(g_orig_stub));
+
+    g_orig_opd[0] = (uint32_t)(uintptr_t)g_orig_stub;
+    g_orig_opd[1] = target_opd[1];
+
+    g_enter_stub[0] = 0x3C400000 | ((hook_toc >> 16) & 0xFFFF);
+    g_enter_stub[1] = 0x60420000 | (hook_toc & 0xFFFF);
+    g_enter_stub[2] = 0x3D600000 | ((hook_addr >> 16) & 0xFFFF);
+    g_enter_stub[3] = 0x616B0000 | (hook_addr & 0xFFFF);
+    g_enter_stub[4] = 0x7D6903A6;
+    g_enter_stub[5] = 0x4E800420;
+    flush_icache(g_enter_stub, sizeof(g_enter_stub));
+
+    uint32_t enter_addr = (uint32_t)(uintptr_t)g_enter_stub;
+    uint32_t patch[4] = {
+        0x3D600000 | ((enter_addr >> 16) & 0xFFFF),
+        0x616B0000 | (enter_addr & 0xFFFF),
+        0x7D6903A6,
+        0x4E800420
+    };
+    hen_write_mem(target_addr, patch, sizeof(patch));
+    flush_icache((void *)(uintptr_t)target_addr, 16);
+    g_hook_installed = 1;
+}
+
+static void init_thread(void *arg) {
+    (void)arg;
+    sysUsleep(3000000);
+    sysModuleLoad(SYSMODULE_IO);
+    ioKbInit(1);
+    ioKbSetCodeType(0, KB_CODETYPE_RAW);
+    ioMouseInit(1);
+    install_pad_hook();
+    sysThreadExit(0);
+}
+
+int module_start(size_t args, void *argp) {
+    (void)args; (void)argp;
+    sys_ppu_thread_t tid;
+    sysThreadCreate(&tid, init_thread, NULL, 1001, 0x10000, 0, "fc3_kbm_init");
+    return 0;
+}
+
+int module_stop(size_t args, void *argp) {
+    (void)args; (void)argp;
+    if (g_hook_installed && g_target_addr) {
+        hen_write_mem(g_target_addr, g_saved_bytes, sizeof(g_saved_bytes));
+        flush_icache((void *)(uintptr_t)g_target_addr, 16);
+        g_hook_installed = 0;
+    }
+    return 0;
+}
