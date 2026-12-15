@@ -14,19 +14,48 @@ jobs:
       - name: Checkout repo
         uses: actions/checkout@v4
 
-      - name: Inspect prx-gen and PS3DK PRX rules
+      - name: Compile, Convert & Sign SPRX for HEN
         run: |
+          set -e
+          PPU_CC=$(find / -name "powerpc64-ps3-elf-gcc" -type f 2>/dev/null | head -n 1)
           PRXGEN=$(find / -name "prx-gen" -type f 2>/dev/null | head -n 1)
           PS3DEV=$(dirname "$(dirname "$PRXGEN")")
           PSL1GHT="$PS3DEV/ps3dk"
-          echo "=== PRX-GEN HELP ==="
-          "$PRXGEN" --help || true
-          echo "=== SUBCOMMANDS HELP ==="
-          for cmd in $("$PRXGEN" --help 2>&1 | awk '/^Commands:/{f=1;next} /^Options:/{f=0} f && NF{print $1}'); do
-            echo "--- $cmd ---"
-            "$PRXGEN" "$cmd" --help || true
-          done
-          echo "=== BIN TOOLS ==="
-          ls "$PS3DEV/bin" || true
-          echo "=== PRX RULES / LD ==="
-          find "$PSL1GHT" -maxdepth 3 \( -name "*prx*" -o -name "*.mk" -o -name "*.ld" \) 2>/dev/null || true
+          export PS3DEV PSL1GHT PS3DK="$PSL1GHT"
+          export PATH="$PS3DEV/bin:$PS3DEV/ppu/bin:$PATH"
+
+          echo "=== 1. Compiling ELF ==="
+          if ! "$PPU_CC" -x c -O2 -Wall -fPIC -specs="$PSL1GHT/ppu/lib/lv2-prx.specs" \
+              -I"$PSL1GHT/ppu/include" -I"$PS3DEV/portlibs/ppu/include" \
+              src/main.cpp -L"$PSL1GHT/ppu/lib" \
+              -lio -lsysmodule -lrt -llv2 -o farcry3_kbm.elf; then
+            echo "Fallback to raw -Wl,-q ELF..."
+            "$PPU_CC" -x c -O2 -Wall -fPIC \
+              -I"$PSL1GHT/ppu/include" -I"$PS3DEV/portlibs/ppu/include" \
+              src/main.cpp -L"$PSL1GHT/ppu/lib" \
+              -Wl,--oformat=elf64-powerpc -Wl,-q -nostartfiles -e module_start \
+              -lio -lsysmodule -lrt -llv2 -o farcry3_kbm.elf
+          fi
+
+          echo "=== 2. Building PRX ==="
+          SUBCMD=$("$PRXGEN" --help 2>&1 | awk '/^Commands:/{f=1;next} f && NF{print $1; exit}')
+          echo "Using prx-gen subcommand: $SUBCMD"
+          "$PRXGEN" "$SUBCMD" --help || true
+          "$PRXGEN" "$SUBCMD" farcry3_kbm.elf -o farcry3_kbm.prx \
+            || "$PRXGEN" "$SUBCMD" farcry3_kbm.elf farcry3_kbm.prx
+
+          echo "=== 3. Validating PRX ==="
+          "$PRXGEN" check farcry3_kbm.prx || true
+
+          echo "=== 4. Signing SPRX for PS3 HEN ==="
+          "$PS3DEV/bin/make_sprx" farcry3_kbm.prx farcry3_kbm.sprx \
+            || "$PS3DEV/bin/fself" -p farcry3_kbm.prx farcry3_kbm.sprx \
+            || "$PS3DEV/bin/make_self_npdrm" farcry3_kbm.prx farcry3_kbm.sprx
+
+          ls -lh farcry3_kbm.elf farcry3_kbm.prx farcry3_kbm.sprx
+
+      - name: Upload SPRX Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: farcry3_kbm_sprx
+          path: farcry3_kbm.sprx
