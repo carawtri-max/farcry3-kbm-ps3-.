@@ -14,7 +14,7 @@ jobs:
       - name: Checkout repo
         uses: actions/checkout@v4
 
-      - name: Compile, Convert & Sign 3.55 SPRX for HEN
+      - name: Compile, Convert & Sign 3 HEN Variants
         run: |
           set -e
           PPU_CC=$(find / -name "powerpc64-ps3-elf-gcc" -type f 2>/dev/null | head -n 1)
@@ -41,17 +41,17 @@ jobs:
 
           echo "=== 3. Building PRX ==="
           "$PRXGEN" build --name farcry3_kbm --output farcry3_kbm.prx farcry3_kbm.elf
-
-          echo "=== 4. Validating PRX ==="
           "$PRXGEN" check farcry3_kbm.prx
 
-          echo "=== 5. Signing 3.55 SPRX for PS3 HEN ==="
-          "$PS3DEV/bin/make_sprx" farcry3_kbm.prx farcry3_kbm.sprx
+          echo "=== 4. Signing 3 Variants for PS3 HEN ==="
+          "$PS3DEV/bin/fself" farcry3_kbm.prx farcry3_kbm_fself.sprx || true
+          "$PS3DEV/bin/make_self_npdrm" farcry3_kbm.prx farcry3_kbm_npdrm.sprx EP0001-BLES01138_00-0000000000000000 || true
+          "$PS3DEV/bin/make_self" farcry3_kbm.prx farcry3_kbm_self.sprx || true
 
-          ls -lh farcry3_kbm.elf farcry3_kbm.prx farcry3_kbm.sprx
+          ls -lh farcry3_kbm*.sprx
 
-      - name: Upload SPRX Artifact
+      - name: Upload SPRX Variants
         uses: actions/upload-artifact@v4
         with:
           name: farcry3_kbm_sprx
-          path: farcry3_kbm.sprx
+          path: farcry3_kbm_*.sprx
