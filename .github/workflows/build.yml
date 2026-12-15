@@ -24,24 +24,28 @@ jobs:
           export PS3DEV PSL1GHT PS3DK="$PSL1GHT"
           export PATH="$PS3DEV/bin:$PS3DEV/ppu/bin:$PATH"
 
-          echo "=== 1. Compiling PRX ELF ==="
-          "$PPU_CC" -x c -O2 -Wall -fPIC -nostartfiles \
+          echo "=== 1. Compiling main.o ==="
+          "$PPU_CC" -x c -O2 -Wall -fPIC \
             -I"$PSL1GHT/ppu/include" -I"$PS3DEV/portlibs/ppu/include" \
+            -c src/main.cpp -o main.o
+
+          echo "=== 2. Linking PRX ELF ==="
+          "$PPU_CC" -nostartfiles \
             -T "$PSL1GHT/ppu/lib/lv2-prx.ld" \
             "$PSL1GHT/ppu/lib/lv2-prx-crt.o" \
-            src/main.cpp \
+            main.o \
             -L"$PSL1GHT/ppu/lib" \
             -Wl,-q \
             -lio -lsysmodule -lrt -llv2 \
             -o farcry3_kbm.elf
 
-          echo "=== 2. Building PRX ==="
+          echo "=== 3. Building PRX ==="
           "$PRXGEN" build --name farcry3_kbm --output farcry3_kbm.prx farcry3_kbm.elf
 
-          echo "=== 3. Validating PRX ==="
+          echo "=== 4. Validating PRX ==="
           "$PRXGEN" check farcry3_kbm.prx
 
-          echo "=== 4. Signing SPRX for PS3 HEN ==="
+          echo "=== 5. Signing SPRX for PS3 HEN ==="
           "$PS3DEV/bin/make_sprx" farcry3_kbm.prx farcry3_kbm.sprx \
             || "$PS3DEV/bin/fself" -p farcry3_kbm.prx farcry3_kbm.sprx \
             || "$PS3DEV/bin/make_self_npdrm" farcry3_kbm.prx farcry3_kbm.sprx
