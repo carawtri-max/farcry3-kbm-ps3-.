@@ -1,3 +1,25 @@
+/*
+ * Far Cry 3 (PS3 HEN) - Crash-Proof OPD-Hook USB KBM SPRX
+ * Controls:
+ *   W/A/S/D          : Move (Left Stick)
+ *   Mouse Move       : Look / Aim (Right Stick)
+ *   Left Click       : Shoot (R1)
+ *   Right Click      : Aim Down Sights (L1)
+ *   Q                : Weapon Wheel (L2)
+ *   G / Middle Click : Grenade / Molotov (R2)
+ *   Space            : Jump / Climb (Cross)
+ *   C / Left Ctrl    : Crouch / Slide (Circle)
+ *   R / E            : Reload / Interact / Loot (Square)
+ *   H / 1            : Heal / Syringe (Triangle)
+ *   Left Shift       : Sprint (L3)
+ *   F / V            : Melee / Takedown (R3)
+ *   T / X / Z / B    : D-Pad Up / Right / Left / Down
+ *   Tab / M          : Map / Menu (Select)
+ *   Esc / Enter      : Pause (Start)
+ *   F1 / F2          : Mouse Sensitivity Down / Up
+ *   F12              : Toggle KBM On/Off
+ */
+
 #include <ppu-lv2.h>
 #include <ppu-types.h>
 #include <sys/thread.h>
@@ -7,7 +29,6 @@
 #include <io/pad.h>
 #include <io/kb.h>
 #include <io/mouse.h>
-#include <stdbool.h>
 #include <stdint.h>
 #include <string.h>
 
@@ -34,29 +55,12 @@ typedef struct {
     uint16_t button[128];
 } RawPadData;
 
-static float g_rx = 0.0f, g_ry = 0.0f;
-static int   g_hook_installed = 0;
-static uint32_t g_target_addr = 0;
-static uint32_t g_saved_bytes[4];
-
-static uint32_t g_orig_stub[8]  __attribute__((aligned(32)));
-static uint32_t g_enter_stub[8] __attribute__((aligned(32)));
 typedef int (*pad_get_data_t)(uint32_t port_no, RawPadData *data);
-static uint32_t g_orig_opd[2];
 
-static void flush_icache(void *addr, size_t size) {
-    uintptr_t p   = (uintptr_t)addr & ~(uintptr_t)31;
-    uintptr_t end = (uintptr_t)addr + size;
-    for (; p < end; p += 32) {
-        __asm__ __volatile__("dcbst 0, %0" :: "r"(p) : "memory");
-    }
-    __asm__ __volatile__("sync" ::: "memory");
-    p = (uintptr_t)addr & ~(uintptr_t)31;
-    for (; p < end; p += 32) {
-        __asm__ __volatile__("icbi 0, %0" :: "r"(p) : "memory");
-    }
-    __asm__ __volatile__("isync" ::: "memory");
-}
+static float    g_rx = 0.0f, g_ry = 0.0f;
+static int      g_hook_installed = 0;
+static uint32_t g_real_opd_addr  = 0;
+static uint32_t g_orig_opd[2]    = {0, 0};
 
 static int hen_write_mem(uint64_t addr, const void *data, size_t size) {
     lv2syscall6(8, 0x7777, 0x0032, (uint64_t)sysProcessGetPid(),
@@ -80,7 +84,7 @@ static int hooked_padGetData(uint32_t port_no, RawPadData *data) {
 
     if (port_no != 0 || !data) return ret;
 
-    bool k[256];
+    uint8_t k[256];
     memset(k, 0, sizeof(k));
     uint32_t mkey = 0;
     KbInfo kb_info;
@@ -90,7 +94,7 @@ static int hooked_padGetData(uint32_t port_no, RawPadData *data) {
             memcpy(&mkey, &kb.mkey, sizeof(mkey));
             for (int i = 0; i < kb.nb_keycode && i < 64; i++) {
                 uint16_t code = kb.keycode[i] & 0xFF;
-                if (code > 0 && code < 256) k[code] = true;
+                if (code > 0 && code < 256) k[code] = 1;
             }
         }
     }
@@ -182,52 +186,59 @@ static int hooked_padGetData(uint32_t port_no, RawPadData *data) {
     return ret;
 }
 
+/* Safely resolve real libio.sprx OPD pointer from our PRX import stub */
+static uint32_t *find_real_opd(void *fn_ptr) {
+    uint32_t *opd = (uint32_t *)fn_ptr;
+    if (!opd || !opd[0]) return NULL;
+    uint32_t *code = (uint32_t *)(uintptr_t)opd[0];
+    uint32_t slot = 0;
+
+    for (int i = 0; i < 8; i++) {
+        uint32_t insn = code[i];
+        if ((insn & 0xFFFF0000U) == 0x3D800000U) { /* lis r12, hi */
+            uint32_t hi = insn & 0xFFFFU;
+            uint32_t next = code[i + 1];
+            if ((next & 0xFFFF0000U) == 0x818C0000U) { /* lwz r12, lo(r12) */
+                slot = (hi << 16) + (int32_t)(int16_t)(next & 0xFFFFU);
+                break;
+            }
+            if ((next & 0xFFFF0000U) == 0x618C0000U) { /* ori r12, r12, lo */
+                slot = (hi << 16) | (next & 0xFFFFU);
+                break;
+            }
+        }
+        if ((insn & 0xFFFF0000U) == 0x81820000U) { /* lwz r12, off(r2) */
+            slot = opd[1] + (int32_t)(int16_t)(insn & 0xFFFFU);
+            break;
+        }
+    }
+
+    if (slot < 0x10000U || slot > 0xD0000000U) return NULL;
+    uint32_t real_opd_addr = *(uint32_t *)(uintptr_t)slot;
+    if (real_opd_addr < 0x10000U || real_opd_addr > 0xD0000000U) return NULL;
+    if (real_opd_addr == (uint32_t)(uintptr_t)opd) return NULL;
+    return (uint32_t *)(uintptr_t)real_opd_addr;
+}
+
 static void install_pad_hook(void) {
-    uint32_t *target_opd = (uint32_t *)&ioPadGetData;
-    uint32_t *hook_opd   = (uint32_t *)&hooked_padGetData;
-    uint32_t target_addr = target_opd[0];
-    uint32_t hook_addr   = hook_opd[0];
-    uint32_t hook_toc    = hook_opd[1];
+    uint32_t *real_opd = find_real_opd((void *)&ioPadGetData);
+    if (!real_opd || !real_opd[0] || !real_opd[1]) return;
 
-    if (!target_addr || !hook_addr) return;
-    g_target_addr = target_addr;
-    memcpy(g_saved_bytes, (void *)(uintptr_t)target_addr, 16);
+    uint32_t *hook_opd = (uint32_t *)&hooked_padGetData;
+    if (!hook_opd || !hook_opd[0] || !hook_opd[1]) return;
 
-    memcpy(g_orig_stub, g_saved_bytes, 16);
-    uint32_t ret_addr = target_addr + 16;
-    g_orig_stub[4] = 0x3D600000 | ((ret_addr >> 16) & 0xFFFF);
-    g_orig_stub[5] = 0x616B0000 | (ret_addr & 0xFFFF);
-    g_orig_stub[6] = 0x7D6903A6;
-    g_orig_stub[7] = 0x4E800420;
-    flush_icache(g_orig_stub, sizeof(g_orig_stub));
+    g_real_opd_addr = (uint32_t)(uintptr_t)real_opd;
+    g_orig_opd[0]   = real_opd[0];
+    g_orig_opd[1]   = real_opd[1];
 
-    g_orig_opd[0] = (uint32_t)(uintptr_t)g_orig_stub;
-    g_orig_opd[1] = target_opd[1];
-
-    g_enter_stub[0] = 0x3C400000 | ((hook_toc >> 16) & 0xFFFF);
-    g_enter_stub[1] = 0x60420000 | (hook_toc & 0xFFFF);
-    g_enter_stub[2] = 0x3D600000 | ((hook_addr >> 16) & 0xFFFF);
-    g_enter_stub[3] = 0x616B0000 | (hook_addr & 0xFFFF);
-    g_enter_stub[4] = 0x7D6903A6;
-    g_enter_stub[5] = 0x4E800420;
-    flush_icache(g_enter_stub, sizeof(g_enter_stub));
-
-    uint32_t enter_addr = (uint32_t)(uintptr_t)g_enter_stub;
-    uint32_t patch[4] = {
-        0x3D600000 | ((enter_addr >> 16) & 0xFFFF),
-        0x616B0000 | (enter_addr & 0xFFFF),
-        0x7D6903A6,
-        0x4E800420
-    };
-    hen_write_mem(target_addr, patch, sizeof(patch));
-    flush_icache((void *)(uintptr_t)target_addr, 16);
+    uint32_t new_opd[2] = { hook_opd[0], hook_opd[1] };
+    hen_write_mem(g_real_opd_addr, new_opd, sizeof(new_opd));
     g_hook_installed = 1;
 }
 
 static void init_thread(void *arg) {
     (void)arg;
     sysUsleep(3000000);
-    sysModuleLoad(SYSMODULE_IO);
     ioKbInit(1);
     ioKbSetCodeType(0, KB_CODETYPE_RAW);
     ioMouseInit(1);
@@ -235,25 +246,18 @@ static void init_thread(void *arg) {
     sysThreadExit(0);
 }
 
-#ifdef __cplusplus
-extern "C" {
-#endif
 int module_start(size_t args, void *argp) {
     (void)args; (void)argp;
     sys_ppu_thread_t tid;
-    sysThreadCreate(&tid, init_thread, NULL, 1001, 0x10000, 0, (char *)"fc3_kbm_init");
+    sysThreadCreate(&tid, init_thread, NULL, 1001, 0x10000, 0, "fc3_kbm_init");
     return 0;
 }
 
 int module_stop(size_t args, void *argp) {
     (void)args; (void)argp;
-    if (g_hook_installed && g_target_addr) {
-        hen_write_mem(g_target_addr, g_saved_bytes, sizeof(g_saved_bytes));
-        flush_icache((void *)(uintptr_t)g_target_addr, 16);
+    if (g_hook_installed && g_real_opd_addr) {
+        hen_write_mem(g_real_opd_addr, g_orig_opd, sizeof(g_orig_opd));
         g_hook_installed = 0;
     }
     return 0;
 }
-#ifdef __cplusplus
-}
-#endif
