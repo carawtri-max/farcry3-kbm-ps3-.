@@ -24,28 +24,22 @@ jobs:
           export PS3DEV PSL1GHT PS3DK="$PSL1GHT"
           export PATH="$PS3DEV/bin:$PS3DEV/ppu/bin:$PATH"
 
-          echo "=== 1. Compiling ELF ==="
-          if ! "$PPU_CC" -x c -O2 -Wall -fPIC -specs="$PSL1GHT/ppu/lib/lv2-prx.specs" \
-              -I"$PSL1GHT/ppu/include" -I"$PS3DEV/portlibs/ppu/include" \
-              src/main.cpp -L"$PSL1GHT/ppu/lib" \
-              -lio -lsysmodule -lrt -llv2 -o farcry3_kbm.elf; then
-            echo "Fallback to raw -Wl,-q ELF..."
-            "$PPU_CC" -x c -O2 -Wall -fPIC \
-              -I"$PSL1GHT/ppu/include" -I"$PS3DEV/portlibs/ppu/include" \
-              src/main.cpp -L"$PSL1GHT/ppu/lib" \
-              -Wl,--oformat=elf64-powerpc -Wl,-q -nostartfiles -e module_start \
-              -lio -lsysmodule -lrt -llv2 -o farcry3_kbm.elf
-          fi
+          echo "=== 1. Compiling PRX ELF ==="
+          "$PPU_CC" -x c -O2 -Wall -fPIC -nostartfiles \
+            -I"$PSL1GHT/ppu/include" -I"$PS3DEV/portlibs/ppu/include" \
+            -T "$PSL1GHT/ppu/lib/lv2-prx.ld" \
+            "$PSL1GHT/ppu/lib/lv2-prx-crt.o" \
+            src/main.cpp \
+            -L"$PSL1GHT/ppu/lib" \
+            -Wl,-q \
+            -lio -lsysmodule -lrt -llv2 \
+            -o farcry3_kbm.elf
 
           echo "=== 2. Building PRX ==="
-          SUBCMD=$("$PRXGEN" --help 2>&1 | awk '/^Commands:/{f=1;next} f && NF{print $1; exit}')
-          echo "Using prx-gen subcommand: $SUBCMD"
-          "$PRXGEN" "$SUBCMD" --help || true
-          "$PRXGEN" "$SUBCMD" farcry3_kbm.elf -o farcry3_kbm.prx \
-            || "$PRXGEN" "$SUBCMD" farcry3_kbm.elf farcry3_kbm.prx
+          "$PRXGEN" build --name farcry3_kbm --output farcry3_kbm.prx farcry3_kbm.elf
 
           echo "=== 3. Validating PRX ==="
-          "$PRXGEN" check farcry3_kbm.prx || true
+          "$PRXGEN" check farcry3_kbm.prx
 
           echo "=== 4. Signing SPRX for PS3 HEN ==="
           "$PS3DEV/bin/make_sprx" farcry3_kbm.prx farcry3_kbm.sprx \
