@@ -17,12 +17,13 @@ jobs:
         run: |
           PPU_CC=$(find / -name "powerpc64-ps3-elf-gcc" -type f 2>/dev/null | head -n 1)
           PSL_INC=$(dirname "$(find / -name "ppu-lv2.h" 2>/dev/null | head -n 1)")
-          PSL1GHT=$(dirname "$(dirname "$PSL_INC")")
+          export PSL1GHT=$(dirname "$(dirname "$PSL_INC")")
+          export PS3DK="$PSL1GHT"
           PPU_BIN=$(dirname "$PPU_CC")
-          PS3DEV=$(dirname "$(dirname "$PPU_BIN")")
+          export PS3DEV=$(dirname "$(dirname "$PPU_BIN")")
+          export PATH="$PPU_BIN:$PS3DEV/bin:$PATH"
           PRXGEN=$(find / -name "prx-gen" -type f 2>/dev/null | head -n 1)
           FSELF=$(find / -name "make_fself" -o -name "make_self_npdrm" 2>/dev/null | head -n 1)
-          echo "CC=$PPU_CC PSL1GHT=$PSL1GHT PS3DEV=$PS3DEV PRXGEN=$PRXGEN FSELF=$FSELF"
           make CC="$PPU_CC" PRXGEN="$PRXGEN" FSELF="$FSELF" PS3DEV="$PS3DEV" PSL1GHT="$PSL1GHT"
 
       - name: Upload SPRX Artifact
