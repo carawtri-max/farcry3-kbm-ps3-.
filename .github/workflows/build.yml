@@ -14,7 +14,7 @@ jobs:
       - name: Checkout repo
         uses: actions/checkout@v4
 
-      - name: Compile Clean 2-Segment PRX & Sign for HEN
+      - name: Compile Clean PRX & Sign for HEN
         run: |
           set -e
           PPU_CC=$(find / -name "powerpc64-ps3-elf-gcc" -type f 2>/dev/null | head -n 1)
@@ -24,18 +24,21 @@ jobs:
           export PS3DEV PSL1GHT PS3DK="$PSL1GHT"
           export PATH="$PS3DEV/bin:$PS3DEV/ppu/bin:$PATH"
 
+          echo "=== lv2-prx.specs ==="
+          cat "$PSL1GHT/ppu/lib/lv2-prx.specs" || true
+
           echo "=== 1. Compiling main.o ==="
           "$PPU_CC" -x c -O2 -Wall -fPIC -ffunction-sections -fdata-sections \
             -I"$PSL1GHT/ppu/include" -I"$PS3DEV/portlibs/ppu/include" \
             -c src/main.cpp -o main.o
 
-          echo "=== 2. Linking Clean 2-Segment PRX ELF ==="
+          echo "=== 2. Linking Clean PRX ELF ==="
           "$PPU_CC" -nostartfiles \
             -T "$PSL1GHT/ppu/lib/lv2-prx.ld" \
             "$PSL1GHT/ppu/lib/lv2-prx-crt.o" \
             main.o \
             -L"$PSL1GHT/ppu/lib" \
-            -Wl,-q -Wl,--gc-sections -Wl,--separate-code \
+            -Wl,-q -Wl,--gc-sections \
             -lio -llv2 \
             -o farcry3_kbm.elf
 
