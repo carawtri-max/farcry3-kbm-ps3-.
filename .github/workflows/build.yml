@@ -14,7 +14,7 @@ jobs:
       - name: Checkout repo
         uses: actions/checkout@v4
 
-      - name: Compile, Convert & Sign 3 HEN Variants
+      - name: Compile Clean 2-Segment PRX & Sign for HEN
         run: |
           set -e
           PPU_CC=$(find / -name "powerpc64-ps3-elf-gcc" -type f 2>/dev/null | head -n 1)
@@ -25,32 +25,31 @@ jobs:
           export PATH="$PS3DEV/bin:$PS3DEV/ppu/bin:$PATH"
 
           echo "=== 1. Compiling main.o ==="
-          "$PPU_CC" -x c -O2 -Wall -fPIC \
+          "$PPU_CC" -x c -O2 -Wall -fPIC -ffunction-sections -fdata-sections \
             -I"$PSL1GHT/ppu/include" -I"$PS3DEV/portlibs/ppu/include" \
             -c src/main.cpp -o main.o
 
-          echo "=== 2. Linking PRX ELF ==="
+          echo "=== 2. Linking Clean 2-Segment PRX ELF ==="
           "$PPU_CC" -nostartfiles \
             -T "$PSL1GHT/ppu/lib/lv2-prx.ld" \
             "$PSL1GHT/ppu/lib/lv2-prx-crt.o" \
             main.o \
             -L"$PSL1GHT/ppu/lib" \
-            -Wl,-q \
-            -lio -lsysmodule -lrt -llv2 \
+            -Wl,-q -Wl,--gc-sections -Wl,--separate-code \
+            -lio -llv2 \
             -o farcry3_kbm.elf
 
-          echo "=== 3. Building PRX ==="
+          echo "=== 3. Building & Checking PRX ==="
           "$PRXGEN" build --name farcry3_kbm --output farcry3_kbm.prx farcry3_kbm.elf
           "$PRXGEN" check farcry3_kbm.prx
 
-          echo "=== 4. Signing 3 Variants for PS3 HEN ==="
-          "$PS3DEV/bin/fself" farcry3_kbm.prx farcry3_kbm_fself.sprx || true
-          "$PS3DEV/bin/make_self_npdrm" farcry3_kbm.prx farcry3_kbm_npdrm.sprx EP0001-BLES01138_00-0000000000000000 || true
-          "$PS3DEV/bin/make_self" farcry3_kbm.prx farcry3_kbm_self.sprx || true
+          echo "=== 4. Signing for PS3 HEN (3.55 + FSELF) ==="
+          "$PS3DEV/bin/make_sprx" farcry3_kbm.prx farcry3_kbm_355.sprx
+          "$PS3DEV/bin/fself" farcry3_kbm.prx farcry3_kbm_fself.sprx
 
-          ls -lh farcry3_kbm*.sprx
+          ls -lh farcry3_kbm_*.sprx
 
-      - name: Upload SPRX Variants
+      - name: Upload SPRX Artifact
         uses: actions/upload-artifact@v4
         with:
           name: farcry3_kbm_sprx
